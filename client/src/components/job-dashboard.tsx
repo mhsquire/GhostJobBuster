@@ -1,0 +1,313 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Building, Search, Eye, Edit, Trash2, Download, RefreshCw, FilterX } from "lucide-react";
+import { JobDetailModal } from "./job-detail-modal";
+import type { JobDescription } from "@shared/schema";
+
+interface JobDashboardProps {
+  onEditJob: (job: JobDescription) => void;
+}
+
+export function JobDashboard({ onEditJob }: JobDashboardProps) {
+  const [selectedJob, setSelectedJob] = useState<JobDescription | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [locationFilter, setLocationFilter] = useState("All Locations");
+  const [workTypeFilter, setWorkTypeFilter] = useState("All Work Types");
+
+  const { data: jobs = [], isLoading, refetch } = useQuery({
+    queryKey: ["/api/jobs", searchQuery, locationFilter, workTypeFilter],
+    queryFn: async ({ queryKey }) => {
+      const [, search, location, workType] = queryKey;
+      const params = new URLSearchParams();
+      
+      if (search) params.append("search", search as string);
+      if (location !== "All Locations") params.append("location", location as string);
+      if (workType !== "All Work Types") params.append("workType", workType as string);
+      
+      const response = await fetch(`/api/jobs?${params.toString()}`);
+      if (!response.ok) throw new Error("Failed to fetch jobs");
+      return response.json();
+    },
+  });
+
+  const handleViewJob = (job: JobDescription) => {
+    setSelectedJob(job);
+    setIsModalOpen(true);
+  };
+
+  const handleEditJob = (job: JobDescription) => {
+    onEditJob(job);
+  };
+
+  const clearFilters = () => {
+    setSearchQuery("");
+    setLocationFilter("All Locations");
+    setWorkTypeFilter("All Work Types");
+  };
+
+  const getWorkTypeBadgeVariant = (workType: string | null) => {
+    switch (workType?.toLowerCase()) {
+      case "remote":
+        return "default";
+      case "hybrid":
+        return "secondary";
+      case "onsite":
+        return "outline";
+      default:
+        return "secondary";
+    }
+  };
+
+  const uniqueLocations = Array.from(
+    new Set(jobs.map((job: JobDescription) => job.location).filter(Boolean))
+  );
+
+  const uniqueWorkTypes = Array.from(
+    new Set(jobs.map((job: JobDescription) => job.workType).filter(Boolean))
+  );
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div className="bg-card rounded-lg border border-border p-4">
+          <div className="animate-pulse space-y-4">
+            <div className="h-10 bg-muted rounded"></div>
+            <div className="grid grid-cols-4 gap-4">
+              <div className="h-8 bg-muted rounded"></div>
+              <div className="h-8 bg-muted rounded"></div>
+              <div className="h-8 bg-muted rounded"></div>
+              <div className="h-8 bg-muted rounded"></div>
+            </div>
+          </div>
+        </div>
+        <div className="bg-card rounded-lg border border-border">
+          <div className="p-6 animate-pulse">
+            <div className="h-6 bg-muted rounded mb-4"></div>
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-12 bg-muted rounded"></div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Search and Filter Section */}
+      <Card className="shadow-sm">
+        <CardContent className="p-4">
+          <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
+            <div className="flex-1 max-w-md">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
+                <Input
+                  placeholder="Search companies, positions, or locations..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-10"
+                  data-testid="input-search-jobs"
+                />
+              </div>
+            </div>
+            
+            <div className="flex gap-2 flex-wrap">
+              <Select value={locationFilter} onValueChange={setLocationFilter}>
+                <SelectTrigger className="w-40" data-testid="select-location-filter">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All Locations">All Locations</SelectItem>
+                  {uniqueLocations.map((location) => (
+                    <SelectItem key={location as string} value={location as string}>
+                      {location as string}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              
+              <Select value={workTypeFilter} onValueChange={setWorkTypeFilter}>
+                <SelectTrigger className="w-40" data-testid="select-worktype-filter">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All Work Types">All Work Types</SelectItem>
+                  {uniqueWorkTypes.map((workType) => (
+                    <SelectItem key={workType as string} value={workType as string}>
+                      {workType as string}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              
+              <Button variant="secondary" onClick={clearFilters} data-testid="button-clear-filters">
+                <FilterX className="mr-2 h-4 w-4" />
+                Clear Filters
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Jobs Dashboard */}
+      <Card className="shadow-sm">
+        <div className="p-6 border-b border-border">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-semibold text-foreground">Parsed Job Descriptions</h2>
+              <p className="text-muted-foreground mt-1">
+                <span data-testid="text-job-count">{jobs.length}</span> jobs parsed and organized
+              </p>
+            </div>
+            <div className="flex items-center space-x-2">
+              <Button 
+                variant="ghost" 
+                size="sm" 
+                onClick={() => refetch()}
+                data-testid="button-refresh-jobs"
+              >
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+        
+        {jobs.length === 0 ? (
+          <div className="p-12 text-center">
+            <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
+              <Building className="h-8 w-8 text-muted-foreground" />
+            </div>
+            <h3 className="text-lg font-semibold text-foreground mb-2">No job descriptions found</h3>
+            <p className="text-muted-foreground mb-4">
+              {searchQuery || locationFilter !== "All Locations" || workTypeFilter !== "All Work Types"
+                ? "Try adjusting your search filters or clearing them to see all jobs."
+                : "Start by parsing your first job description above."}
+            </p>
+            {(searchQuery || locationFilter !== "All Locations" || workTypeFilter !== "All Work Types") && (
+              <Button variant="outline" onClick={clearFilters} data-testid="button-clear-filters-empty">
+                Clear Filters
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted hover:bg-muted">
+                  <TableHead className="font-medium text-muted-foreground">Company</TableHead>
+                  <TableHead className="font-medium text-muted-foreground">Position</TableHead>
+                  <TableHead className="font-medium text-muted-foreground">Location</TableHead>
+                  <TableHead className="font-medium text-muted-foreground">Work Type</TableHead>
+                  <TableHead className="font-medium text-muted-foreground">Date Posted</TableHead>
+                  <TableHead className="font-medium text-muted-foreground">Contact</TableHead>
+                  <TableHead className="font-medium text-muted-foreground">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {jobs.map((job: JobDescription) => (
+                  <TableRow key={job.id} className="hover:bg-muted/50" data-testid={`row-job-${job.id}`}>
+                    <TableCell>
+                      <div className="flex items-center space-x-3">
+                        <div className="w-8 h-8 bg-primary/10 rounded-lg flex items-center justify-center">
+                          <Building className="text-primary text-sm h-4 w-4" />
+                        </div>
+                        <span className="font-medium text-foreground" data-testid="text-company">
+                          {job.company || "Unknown Company"}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-foreground" data-testid="text-position">
+                        {job.position || "Position Not Specified"}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-muted-foreground" data-testid="text-location">
+                        {job.location || "Not specified"}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={getWorkTypeBadgeVariant(job.workType)} data-testid="badge-work-type">
+                        {job.workType || "Not specified"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-muted-foreground" data-testid="text-date">
+                        {job.datePosted || "Not specified"}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {job.contactEmail ? (
+                        <a 
+                          href={`mailto:${job.contactEmail}`}
+                          className="text-primary hover:text-primary/80 transition-colors"
+                          data-testid="link-contact"
+                        >
+                          <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
+                            <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z" />
+                            <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z" />
+                          </svg>
+                        </a>
+                      ) : (
+                        <span className="text-muted-foreground">-</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center space-x-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleViewJob(job)}
+                          data-testid="button-view-job"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleEditJob(job)}
+                          data-testid="button-edit-job"
+                        >
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </Card>
+
+      <JobDetailModal
+        job={selectedJob}
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onEdit={onEditJob}
+      />
+    </div>
+  );
+}
