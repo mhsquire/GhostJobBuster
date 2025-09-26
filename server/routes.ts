@@ -6,7 +6,7 @@ import { createJobDescriptionSchema, insertJobDescriptionSchema } from "@shared/
 import { z } from "zod";
 import { createObjectCsvWriter } from "csv-writer";
 import PDFDocument from "pdfkit";
-import { format } from "date-fns";
+import { format, isAfter, isBefore, addDays, parseISO } from "date-fns";
 
 const updateJobDescriptionSchema = insertJobDescriptionSchema.partial();
 
@@ -120,6 +120,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error fetching jobs:", error);
       res.status(500).json({ message: "Failed to fetch job descriptions" });
+    }
+  });
+
+  // Get upcoming deadline reminders (must come before /:id route)
+  app.get("/api/jobs/deadline-reminders", async (req, res) => {
+    try {
+      const allJobs = await storage.getAllJobDescriptions();
+      const today = new Date();
+      const sevenDaysFromNow = addDays(today, 7);
+      
+      const upcomingDeadlines = allJobs.filter(job => {
+        // Skip jobs without deadlines
+        if (!job.applicationDeadline) return false;
+        
+        // Skip jobs that are already completed/rejected/withdrawn
+        const completedStatuses = ['rejected', 'withdrawn', 'offer'];
+        if (completedStatuses.includes(job.applicationStatus?.toLowerCase() || '')) return false;
+        
+        try {
+          // Parse the deadline date with flexible format handling
+          let deadlineDate = parseISO(job.applicationDeadline);
+          
+          // If parseISO fails, try standard Date constructor for common formats
+          if (isNaN(deadlineDate.getTime())) {
+            deadlineDate = new Date(job.applicationDeadline);
+          }
+          
+          // If still invalid, skip this job
+          if (isNaN(deadlineDate.getTime())) {
+            return false;
+          }
+          
+          // Check if deadline is valid and within the next 7 days (include today)
+          const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+          return deadlineDate >= startOfToday && isBefore(deadlineDate, sevenDaysFromNow);
+        } catch (error) {
+          // If date parsing fails, skip this job
+          return false;
+        }
+      });
+
+      res.json({
+        count: upcomingDeadlines.length,
+        deadlines: upcomingDeadlines
+      });
+    } catch (error) {
+      console.error("Error fetching deadline reminders:", error);
+      res.status(500).json({ message: "Failed to fetch deadline reminders" });
     }
   });
 

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
 import {
   Table,
   TableBody,
@@ -19,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Building, Search, Eye, Edit, Trash2, Download, RefreshCw, FilterX, FileText, FileSpreadsheet } from "lucide-react";
+import { Building, Search, Eye, Edit, Trash2, Download, RefreshCw, FilterX, FileText, FileSpreadsheet, Clock, AlertTriangle } from "lucide-react";
 import { JobDetailModal } from "./job-detail-modal";
 import type { JobDescription } from "@shared/schema";
 
@@ -34,6 +35,7 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
   const [locationFilter, setLocationFilter] = useState("All Locations");
   const [workTypeFilter, setWorkTypeFilter] = useState("All Work Types");
   const [statusFilter, setStatusFilter] = useState("All Statuses");
+  const { toast } = useToast();
 
   const { data: jobs = [], isLoading, refetch } = useQuery({
     queryKey: ["/api/jobs", searchQuery, locationFilter, workTypeFilter, statusFilter],
@@ -51,6 +53,34 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
       return response.json();
     },
   });
+
+  // Query for deadline reminders
+  const { data: deadlineData } = useQuery({
+    queryKey: ["/api/jobs/deadline-reminders"],
+    queryFn: async () => {
+      const response = await fetch("/api/jobs/deadline-reminders");
+      if (!response.ok) throw new Error("Failed to fetch deadline reminders");
+      return response.json();
+    },
+    refetchInterval: 5 * 60 * 1000, // Check every 5 minutes
+  });
+
+  // Show deadline notification when reminders are found
+  useEffect(() => {
+    if (deadlineData && deadlineData.count > 0) {
+      const deadlines = deadlineData.deadlines;
+      const message = deadlines.length === 1 
+        ? `Application deadline approaching for ${deadlines[0].company} - ${deadlines[0].position}`
+        : `${deadlines.length} application deadlines approaching in the next 7 days`;
+
+      toast({
+        title: "⏰ Deadline Reminder",
+        description: message,
+        variant: "default",
+        duration: 10000, // Show for 10 seconds
+      });
+    }
+  }, [deadlineData, toast]);
 
   const handleViewJob = (job: JobDescription) => {
     setSelectedJob(job);
@@ -88,6 +118,52 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
     
     const url = `/api/jobs/export/pdf?${params.toString()}`;
     window.open(url, '_blank');
+  };
+
+  // Helper function to check if deadline is approaching  
+  const isDeadlineApproaching = (job: JobDescription) => {
+    if (!job.applicationDeadline) return false;
+    
+    // Skip completed applications
+    const completedStatuses = ['rejected', 'withdrawn', 'offer'];
+    if (completedStatuses.includes(job.applicationStatus?.toLowerCase() || '')) return false;
+    
+    try {
+      const deadlineDate = new Date(job.applicationDeadline);
+      
+      // Check if date is valid
+      if (isNaN(deadlineDate.getTime())) {
+        return false;
+      }
+      
+      const today = new Date();
+      const sevenDaysFromNow = new Date();
+      sevenDaysFromNow.setDate(today.getDate() + 7);
+      
+      // Include today's deadlines by using start of today
+      const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      return deadlineDate >= startOfToday && deadlineDate <= sevenDaysFromNow;
+    } catch (error) {
+      return false;
+    }
+  };
+
+  // Helper function to get deadline urgency
+  const getDeadlineUrgency = (job: JobDescription) => {
+    if (!job.applicationDeadline) return null;
+    
+    try {
+      const deadlineDate = new Date(job.applicationDeadline);
+      const today = new Date();
+      const diffDays = Math.ceil((deadlineDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      
+      if (diffDays <= 1) return 'urgent'; // 1 day or less
+      if (diffDays <= 3) return 'soon'; // 2-3 days
+      if (diffDays <= 7) return 'upcoming'; // 4-7 days
+      return null;
+    } catch (error) {
+      return null;
+    }
   };
 
   const getWorkTypeBadgeVariant = (workType: string | null) => {
@@ -345,9 +421,25 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <Badge variant={getStatusBadgeVariant(job.applicationStatus || "not_applied")} data-testid="badge-application-status">
-                        {getStatusDisplayText(job.applicationStatus || "not_applied")}
-                      </Badge>
+                      <div className="flex items-center space-x-2">
+                        <Badge variant={getStatusBadgeVariant(job.applicationStatus || "not_applied")} data-testid="badge-application-status">
+                          {getStatusDisplayText(job.applicationStatus || "not_applied")}
+                        </Badge>
+                        {/* Deadline indicator */}
+                        {isDeadlineApproaching(job) && (
+                          <div className="flex items-center space-x-1">
+                            {getDeadlineUrgency(job) === 'urgent' && (
+                              <AlertTriangle className="h-4 w-4 text-red-500" title={`Deadline: ${job.applicationDeadline} (Urgent!)`} data-testid="icon-deadline-urgent" />
+                            )}
+                            {getDeadlineUrgency(job) === 'soon' && (
+                              <Clock className="h-4 w-4 text-orange-500" title={`Deadline: ${job.applicationDeadline} (Soon)`} data-testid="icon-deadline-soon" />
+                            )}
+                            {getDeadlineUrgency(job) === 'upcoming' && (
+                              <Clock className="h-4 w-4 text-yellow-500" title={`Deadline: ${job.applicationDeadline} (Upcoming)`} data-testid="icon-deadline-upcoming" />
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell>
                       <span className="text-muted-foreground" data-testid="text-date">
