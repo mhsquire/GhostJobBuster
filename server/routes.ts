@@ -8,6 +8,38 @@ import { z } from "zod";
 const updateJobDescriptionSchema = insertJobDescriptionSchema.partial();
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Check for duplicate jobs before creation
+  app.post("/api/jobs/check-duplicates", async (req, res) => {
+    try {
+      const { rawDescription } = createJobDescriptionSchema.parse(req.body);
+
+      if (!rawDescription.trim()) {
+        return res.status(400).json({ message: "Job description cannot be empty" });
+      }
+
+      // Parse with AI to get structured data for comparison
+      const parsedData = await parseJobDescription(rawDescription);
+
+      // Check for potential duplicates
+      const duplicates = await storage.findPotentialDuplicates(
+        parsedData.company,
+        parsedData.position,
+        rawDescription
+      );
+
+      res.json({
+        duplicates,
+        parsedData, // Return parsed data so frontend doesn't need to parse again
+      });
+    } catch (error) {
+      console.error("Error checking duplicates:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid input data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to check for duplicates" });
+    }
+  });
+
   // Create a new job description
   app.post("/api/jobs", async (req, res) => {
     try {
