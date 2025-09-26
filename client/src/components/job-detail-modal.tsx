@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
@@ -7,6 +8,13 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Building, Mail, Edit, Trash2, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -22,6 +30,7 @@ interface JobDetailModalProps {
 export function JobDetailModal({ job, isOpen, onClose, onEdit }: JobDetailModalProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [selectedStatus, setSelectedStatus] = useState<string>("not_applied");
 
   const deleteJobMutation = useMutation({
     mutationFn: async (jobId: string) => {
@@ -43,6 +52,36 @@ export function JobDetailModal({ job, isOpen, onClose, onEdit }: JobDetailModalP
       });
     },
   });
+
+  const updateStatusMutation = useMutation({
+    mutationFn: async ({ jobId, status }: { jobId: string; status: string }) => {
+      await apiRequest("PATCH", `/api/jobs/${jobId}`, {
+        applicationStatus: status,
+      });
+    },
+    onSuccess: (_, variables) => {
+      setSelectedStatus(variables.status);
+      toast({
+        title: "Success",
+        description: "Application status updated successfully!",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
+    },
+    onError: (error) => {
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to update status",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Update selected status when job changes
+  useEffect(() => {
+    if (job) {
+      setSelectedStatus(job.applicationStatus || "not_applied");
+    }
+  }, [job]);
 
   if (!job) return null;
 
@@ -68,6 +107,47 @@ export function JobDetailModal({ job, isOpen, onClose, onEdit }: JobDetailModalP
       default:
         return "secondary";
     }
+  };
+
+  const getStatusBadgeVariant = (status: string | null) => {
+    switch (status?.toLowerCase()) {
+      case "applied":
+        return "default";
+      case "interviewing":
+        return "secondary";
+      case "offer":
+        return "default";
+      case "rejected":
+        return "destructive";
+      case "withdrawn":
+        return "outline";
+      case "not_applied":
+      default:
+        return "secondary";
+    }
+  };
+
+  const getStatusDisplayText = (status: string | null) => {
+    switch (status?.toLowerCase()) {
+      case "not_applied":
+        return "Not Applied";
+      case "applied":
+        return "Applied";
+      case "interviewing":
+        return "Interviewing";
+      case "offer":
+        return "Offer";
+      case "rejected":
+        return "Rejected";
+      case "withdrawn":
+        return "Withdrawn";
+      default:
+        return "Not Applied";
+    }
+  };
+
+  const handleStatusUpdate = (newStatus: string) => {
+    updateStatusMutation.mutate({ jobId: job!.id, status: newStatus });
   };
 
   const confidencePercent = job.aiConfidence ? Math.round(parseFloat(job.aiConfidence) * 100) : 0;
@@ -113,6 +193,31 @@ export function JobDetailModal({ job, isOpen, onClose, onEdit }: JobDetailModalP
                 <p className="text-foreground mt-1" data-testid="text-date-posted">
                   {job.datePosted || "Not specified"}
                 </p>
+              </div>
+              <div>
+                <label className="text-sm font-medium text-muted-foreground">Application Status</label>
+                <div className="mt-1 flex items-center space-x-2">
+                  <Badge variant={getStatusBadgeVariant(job.applicationStatus || "not_applied")} data-testid="badge-application-status">
+                    {getStatusDisplayText(job.applicationStatus || "not_applied")}
+                  </Badge>
+                  <Select 
+                    value={selectedStatus} 
+                    onValueChange={handleStatusUpdate}
+                    disabled={updateStatusMutation.isPending}
+                  >
+                    <SelectTrigger className="w-40" data-testid="select-status-update">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="not_applied">Not Applied</SelectItem>
+                      <SelectItem value="applied">Applied</SelectItem>
+                      <SelectItem value="interviewing">Interviewing</SelectItem>
+                      <SelectItem value="offer">Offer</SelectItem>
+                      <SelectItem value="rejected">Rejected</SelectItem>
+                      <SelectItem value="withdrawn">Withdrawn</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
             <div className="space-y-4">
