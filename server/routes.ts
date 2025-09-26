@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { parseJobDescription } from "./openai";
 import { createJobDescriptionSchema, insertJobDescriptionSchema } from "@shared/schema";
+import { analyzeGhostJob } from "./ghost-job-scorer";
 import { z } from "zod";
 import { createObjectCsvWriter } from "csv-writer";
 import PDFDocument from "pdfkit";
@@ -55,8 +56,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Parse with AI
       const parsedData = await parseJobDescription(rawDescription);
 
-      // Create job record
-      const jobData = {
+      // Create job record with ghost job analysis
+      const tempJobData = {
         rawDescription,
         company: parsedData.company,
         position: parsedData.position,
@@ -68,6 +69,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         contactOther: parsedData.contactOther,
         aiConfidence: parsedData.confidence.toString(),
         extractedData: parsedData,
+      };
+
+      // Analyze for ghost job indicators
+      const ghostJobAnalysis = analyzeGhostJob(tempJobData as any);
+      
+      const jobData = {
+        ...tempJobData,
+        ghostJobScore: ghostJobAnalysis.score.toString(),
+        ghostJobFlags: ghostJobAnalysis.flags,
+        ghostJobNotes: null, // User can add notes later
       };
 
       const job = await storage.createJobDescription(jobData);
@@ -393,6 +404,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error exporting PDF:", error);
       res.status(500).json({ message: "Failed to export jobs as PDF" });
+    }
+  });
+
+  // Re-analyze job for ghost job indicators
+  app.post("/api/jobs/:id/ghost-job-analysis", async (req, res) => {
+    try {
+      const job = await storage.getJobDescription(req.params.id);
+      if (!job) {
+        return res.status(404).json({ message: "Job description not found" });
+      }
+
+      // Re-analyze for ghost job indicators
+      const ghostJobAnalysis = analyzeGhostJob(job);
+      
+      // Update job with new analysis
+      const updatedJob = await storage.updateJobDescription(req.params.id, {
+        ghostJobScore: ghostJobAnalysis.score.toString(),
+        ghostJobFlags: ghostJobAnalysis.flags,
+      });
+
+      res.json({
+        job: updatedJob,
+        analysis: ghostJobAnalysis
+      });
+    } catch (error) {
+      console.error("Error re-analyzing ghost job:", error);
+      res.status(500).json({ message: "Failed to re-analyze job for ghost job indicators" });
     }
   });
 

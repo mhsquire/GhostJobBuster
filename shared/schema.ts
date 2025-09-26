@@ -27,6 +27,10 @@ export const jobDescriptions = pgTable("job_descriptions", {
   applicationDate: text("application_date"), // when application was submitted
   applicationDeadline: text("application_deadline"), // application deadline if known
   applicationNotes: text("application_notes"), // user notes about the application
+  // Ghost job scoring rubric
+  ghostJobScore: text("ghost_job_score"), // overall ghost job likelihood score (0-100)
+  ghostJobFlags: jsonb("ghost_job_flags"), // specific red flags detected
+  ghostJobNotes: text("ghost_job_notes"), // user notes about ghost job indicators
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
