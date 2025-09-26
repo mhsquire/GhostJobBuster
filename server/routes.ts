@@ -31,14 +31,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Parse with AI to get structured data for comparison
-      const parsedData = await parseJobDescription(rawDescription);
+      let parsedData;
+      try {
+        parsedData = await parseJobDescription(rawDescription);
+      } catch (parseError) {
+        console.error("Error parsing job description with AI:", parseError);
+        return res.status(500).json({ 
+          message: "Failed to parse job description with AI. Please try again later.",
+          error: "AI_PARSING_ERROR"
+        });
+      }
 
       // Check for potential duplicates
-      const duplicates = await storage.findPotentialDuplicates(
-        parsedData.company,
-        parsedData.position,
-        rawDescription
-      );
+      let duplicates;
+      try {
+        duplicates = await storage.findPotentialDuplicates(
+          parsedData.company,
+          parsedData.position,
+          rawDescription
+        );
+      } catch (dbError) {
+        console.error("Error checking for duplicates in database:", dbError);
+        return res.status(500).json({ 
+          message: "Failed to check for duplicates due to database error. Please try again later.",
+          error: "DATABASE_ERROR"
+        });
+      }
 
       res.json({
         duplicates,
@@ -49,7 +67,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ message: "Invalid input data", errors: error.errors });
       }
-      res.status(500).json({ message: "Failed to check for duplicates" });
+      res.status(500).json({ 
+        message: "Failed to check for duplicates",
+        error: "UNKNOWN_ERROR"
+      });
     }
   });
 
