@@ -477,13 +477,13 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
                         {isDeadlineApproaching(job) && (
                           <div className="flex items-center space-x-1">
                             {getDeadlineUrgency(job) === 'urgent' && (
-                              <AlertTriangle className="h-4 w-4 text-red-500" title={`Deadline: ${job.applicationDeadline} (Urgent!)`} data-testid="icon-deadline-urgent" />
+                              <AlertTriangle className="h-4 w-4 text-red-500" data-testid="icon-deadline-urgent" />
                             )}
                             {getDeadlineUrgency(job) === 'soon' && (
-                              <Clock className="h-4 w-4 text-orange-500" title={`Deadline: ${job.applicationDeadline} (Soon)`} data-testid="icon-deadline-soon" />
+                              <Clock className="h-4 w-4 text-orange-500" data-testid="icon-deadline-soon" />
                             )}
                             {getDeadlineUrgency(job) === 'upcoming' && (
-                              <Clock className="h-4 w-4 text-yellow-500" title={`Deadline: ${job.applicationDeadline} (Upcoming)`} data-testid="icon-deadline-upcoming" />
+                              <Clock className="h-4 w-4 text-yellow-500" data-testid="icon-deadline-upcoming" />
                             )}
                           </div>
                         )}
