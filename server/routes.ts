@@ -4,6 +4,9 @@ import { storage } from "./storage";
 import { parseJobDescription } from "./openai";
 import { createJobDescriptionSchema, insertJobDescriptionSchema } from "@shared/schema";
 import { z } from "zod";
+import { createObjectCsvWriter } from "csv-writer";
+import PDFDocument from "pdfkit";
+import { format } from "date-fns";
 
 const updateJobDescriptionSchema = insertJobDescriptionSchema.partial();
 
@@ -157,6 +160,191 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error deleting job:", error);
       res.status(500).json({ message: "Failed to delete job description" });
+    }
+  });
+
+  // Export jobs as CSV
+  app.get("/api/jobs/export/csv", async (req, res) => {
+    try {
+      const { search, location, workType, applicationStatus } = req.query;
+
+      // Get filtered jobs using same logic as GET /api/jobs
+      let jobs;
+      if (search) {
+        jobs = await storage.searchJobDescriptions(search as string);
+      } else {
+        jobs = await storage.getAllJobDescriptions();
+      }
+
+      // Apply filters
+      if (location && location !== "All Locations") {
+        jobs = jobs.filter(job => 
+          job.location && job.location.toLowerCase().includes((location as string).toLowerCase())
+        );
+      }
+
+      if (workType && workType !== "All Work Types") {
+        jobs = jobs.filter(job => 
+          job.workType && job.workType.toLowerCase() === (workType as string).toLowerCase()
+        );
+      }
+
+      if (applicationStatus && applicationStatus !== "All Statuses") {
+        jobs = jobs.filter(job => {
+          const jobStatus = job.applicationStatus || "not_applied";
+          return jobStatus === applicationStatus;
+        });
+      }
+
+      // Create CSV writer with job data headers
+      const csvPath = `/tmp/jobs_export_${Date.now()}.csv`;
+      const writer = createObjectCsvWriter({
+        path: csvPath,
+        header: [
+          { id: 'company', title: 'Company' },
+          { id: 'position', title: 'Position' },
+          { id: 'location', title: 'Location' },
+          { id: 'workType', title: 'Work Type' },
+          { id: 'applicationStatus', title: 'Application Status' },
+          { id: 'datePosted', title: 'Date Posted' },
+          { id: 'contactEmail', title: 'Contact Email' },
+          { id: 'contactPhone', title: 'Contact Phone' },
+          { id: 'contactOther', title: 'Other Contact' },
+          { id: 'applicationDate', title: 'Application Date' },
+          { id: 'applicationDeadline', title: 'Application Deadline' },
+          { id: 'applicationNotes', title: 'Application Notes' },
+          { id: 'aiConfidence', title: 'AI Confidence' },
+          { id: 'createdAt', title: 'Created Date' },
+          { id: 'updatedAt', title: 'Updated Date' }
+        ]
+      });
+
+      // Prepare data for CSV
+      const csvData = jobs.map(job => ({
+        company: job.company || '',
+        position: job.position || '',
+        location: job.location || '',
+        workType: job.workType || '',
+        applicationStatus: job.applicationStatus || 'not_applied',
+        datePosted: job.datePosted || '',
+        contactEmail: job.contactEmail || '',
+        contactPhone: job.contactPhone || '',
+        contactOther: job.contactOther || '',
+        applicationDate: job.applicationDate || '',
+        applicationDeadline: job.applicationDeadline || '',
+        applicationNotes: job.applicationNotes || '',
+        aiConfidence: job.aiConfidence || '',
+        createdAt: job.createdAt ? format(new Date(job.createdAt), 'yyyy-MM-dd HH:mm:ss') : '',
+        updatedAt: job.updatedAt ? format(new Date(job.updatedAt), 'yyyy-MM-dd HH:mm:ss') : ''
+      }));
+
+      await writer.writeRecords(csvData);
+
+      // Send file as download
+      const filename = `jobs_export_${format(new Date(), 'yyyy-MM-dd_HH-mm-ss')}.csv`;
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.sendFile(csvPath);
+    } catch (error) {
+      console.error("Error exporting CSV:", error);
+      res.status(500).json({ message: "Failed to export jobs as CSV" });
+    }
+  });
+
+  // Export jobs as PDF
+  app.get("/api/jobs/export/pdf", async (req, res) => {
+    try {
+      const { search, location, workType, applicationStatus } = req.query;
+
+      // Get filtered jobs using same logic as GET /api/jobs
+      let jobs;
+      if (search) {
+        jobs = await storage.searchJobDescriptions(search as string);
+      } else {
+        jobs = await storage.getAllJobDescriptions();
+      }
+
+      // Apply filters (same logic as CSV export)
+      if (location && location !== "All Locations") {
+        jobs = jobs.filter(job => 
+          job.location && job.location.toLowerCase().includes((location as string).toLowerCase())
+        );
+      }
+
+      if (workType && workType !== "All Work Types") {
+        jobs = jobs.filter(job => 
+          job.workType && job.workType.toLowerCase() === (workType as string).toLowerCase()
+        );
+      }
+
+      if (applicationStatus && applicationStatus !== "All Statuses") {
+        jobs = jobs.filter(job => {
+          const jobStatus = job.applicationStatus || "not_applied";
+          return jobStatus === applicationStatus;
+        });
+      }
+
+      // Create PDF document
+      const doc = new PDFDocument({ margin: 40 });
+      const filename = `jobs_export_${format(new Date(), 'yyyy-MM-dd_HH-mm-ss')}.pdf`;
+      
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      
+      // Pipe the PDF to response
+      doc.pipe(res);
+
+      // Add title
+      doc.fontSize(18).text('Job Applications Export', { align: 'center' });
+      doc.fontSize(12).text(`Generated on ${format(new Date(), 'yyyy-MM-dd HH:mm:ss')}`, { align: 'center' });
+      doc.text(`Total Jobs: ${jobs.length}`, { align: 'center' });
+      doc.moveDown();
+
+      // Add jobs data
+      jobs.forEach((job, index) => {
+        if (index > 0) {
+          doc.addPage();
+        }
+
+        doc.fontSize(14).text(`${index + 1}. ${job.company || 'Unknown Company'} - ${job.position || 'Unknown Position'}`, { underline: true });
+        doc.moveDown(0.5);
+
+        doc.fontSize(10);
+        if (job.location) doc.text(`Location: ${job.location}`);
+        if (job.workType) doc.text(`Work Type: ${job.workType}`);
+        if (job.applicationStatus) doc.text(`Application Status: ${job.applicationStatus.replace('_', ' ')}`);
+        if (job.datePosted) doc.text(`Date Posted: ${job.datePosted}`);
+        if (job.contactEmail) doc.text(`Contact Email: ${job.contactEmail}`);
+        if (job.contactPhone) doc.text(`Contact Phone: ${job.contactPhone}`);
+        if (job.contactOther) doc.text(`Other Contact: ${job.contactOther}`);
+        if (job.applicationDate) doc.text(`Application Date: ${job.applicationDate}`);
+        if (job.applicationDeadline) doc.text(`Application Deadline: ${job.applicationDeadline}`);
+        if (job.applicationNotes) {
+          doc.moveDown(0.5);
+          doc.text('Application Notes:', { continued: false });
+          doc.text(job.applicationNotes, { indent: 20 });
+        }
+        if (job.aiConfidence) doc.text(`AI Confidence: ${job.aiConfidence}`);
+        
+        doc.moveDown(0.5);
+        doc.text(`Created: ${job.createdAt ? format(new Date(job.createdAt), 'yyyy-MM-dd HH:mm') : 'Unknown'}`);
+        doc.text(`Updated: ${job.updatedAt ? format(new Date(job.updatedAt), 'yyyy-MM-dd HH:mm') : 'Unknown'}`);
+
+        if (job.rawDescription) {
+          doc.moveDown();
+          doc.fontSize(9).text('Job Description:', { underline: true });
+          doc.fontSize(8).text(job.rawDescription.substring(0, 800) + (job.rawDescription.length > 800 ? '...' : ''), { 
+            align: 'left',
+            width: 500
+          });
+        }
+      });
+
+      // Finalize the PDF
+      doc.end();
+    } catch (error) {
+      console.error("Error exporting PDF:", error);
+      res.status(500).json({ message: "Failed to export jobs as PDF" });
     }
   });
 

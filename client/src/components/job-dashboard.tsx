@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Building, Search, Eye, Edit, Trash2, Download, RefreshCw, FilterX } from "lucide-react";
+import { Building, Search, Eye, Edit, Trash2, Download, RefreshCw, FilterX, FileText, FileSpreadsheet } from "lucide-react";
 import { JobDetailModal } from "./job-detail-modal";
 import type { JobDescription } from "@shared/schema";
 
@@ -66,6 +66,28 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
     setLocationFilter("All Locations");
     setWorkTypeFilter("All Work Types");
     setStatusFilter("All Statuses");
+  };
+
+  const handleExportCSV = () => {
+    const params = new URLSearchParams();
+    if (searchQuery) params.append("search", searchQuery);
+    if (locationFilter !== "All Locations") params.append("location", locationFilter);
+    if (workTypeFilter !== "All Work Types") params.append("workType", workTypeFilter);
+    if (statusFilter !== "All Statuses") params.append("applicationStatus", statusFilter);
+    
+    const url = `/api/jobs/export/csv?${params.toString()}`;
+    window.open(url, '_blank');
+  };
+
+  const handleExportPDF = () => {
+    const params = new URLSearchParams();
+    if (searchQuery) params.append("search", searchQuery);
+    if (locationFilter !== "All Locations") params.append("location", locationFilter);
+    if (workTypeFilter !== "All Work Types") params.append("workType", workTypeFilter);
+    if (statusFilter !== "All Statuses") params.append("applicationStatus", statusFilter);
+    
+    const url = `/api/jobs/export/pdf?${params.toString()}`;
+    window.open(url, '_blank');
   };
 
   const getWorkTypeBadgeVariant = (workType: string | null) => {
@@ -223,6 +245,16 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
               <Button variant="secondary" onClick={clearFilters} data-testid="button-clear-filters">
                 <FilterX className="mr-2 h-4 w-4" />
                 Clear Filters
+              </Button>
+              
+              <Button variant="outline" onClick={handleExportCSV} data-testid="button-export-csv">
+                <FileSpreadsheet className="mr-2 h-4 w-4" />
+                Export CSV
+              </Button>
+              
+              <Button variant="outline" onClick={handleExportPDF} data-testid="button-export-pdf">
+                <FileText className="mr-2 h-4 w-4" />
+                Export PDF
               </Button>
             </div>
           </div>
