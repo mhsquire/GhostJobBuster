@@ -6,7 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, Wand2, Save, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { Loader2, Wand2, Save, X, AlertTriangle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import type { JobDescription } from "@shared/schema";
@@ -27,6 +29,13 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
   const [contactPhone, setContactPhone] = useState("");
   const [contactOther, setContactOther] = useState("");
   const [applicationStatus, setApplicationStatus] = useState("not_applied");
+  
+  // Duplicate checking state
+  const [duplicateDialogOpen, setDuplicateDialogOpen] = useState(false);
+  const [duplicates, setDuplicates] = useState<JobDescription[]>([]);
+  const [parsedJobData, setParsedJobData] = useState<any>(null);
+  const [pendingJobDescription, setPendingJobDescription] = useState("");
+  
   const isEditing = !!editingJob;
   
   const { toast } = useToast();
@@ -60,6 +69,32 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
     }
   }, [editingJob]);
 
+  // Mutation for checking duplicates before creation
+  const checkDuplicatesMutation = useMutation({
+    mutationFn: async (rawDescription: string) => {
+      const response = await apiRequest("POST", "/api/jobs/check-duplicates", { rawDescription });
+      return response.json();
+    },
+    onSuccess: (data) => {
+      if (data.duplicates && data.duplicates.length > 0) {
+        // Show duplicates dialog
+        setDuplicates(data.duplicates);
+        setParsedJobData(data.parsedData);
+        setDuplicateDialogOpen(true);
+      } else {
+        // No duplicates found, create job directly
+        createJobDirectly();
+      }
+    },
+    onError: (error) => {
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to check for duplicates",
+        variant: "destructive",
+      });
+    },
+  });
+
   const createJobMutation = useMutation({
     mutationFn: async (rawDescription: string) => {
       const response = await apiRequest("POST", "/api/jobs", { rawDescription });
@@ -86,6 +121,22 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
       });
     },
   });
+
+  // Helper function to create job directly using raw description
+  const createJobDirectly = async () => {
+    // Backend expects only { rawDescription } and handles AI parsing internally
+    const response = await apiRequest("POST", "/api/jobs", { rawDescription: pendingJobDescription });
+    const result = await response.json();
+    
+    toast({
+      title: "Success",
+      description: "Job description parsed and saved successfully!",
+    });
+    setJobDescription("");
+    queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
+    
+    return result;
+  };
 
   const updateJobMutation = useMutation({
     mutationFn: async (jobData: Partial<JobDescription>) => {
@@ -131,7 +182,7 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
       };
       updateJobMutation.mutate(jobData);
     } else {
-      // Create new job with AI parsing
+      // Create new job with duplicate checking
       if (!jobDescription.trim()) {
         toast({
           title: "Error",
@@ -140,7 +191,8 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
         });
         return;
       }
-      createJobMutation.mutate(jobDescription.trim());
+      setPendingJobDescription(jobDescription.trim());
+      checkDuplicatesMutation.mutate(jobDescription.trim());
     }
   };
 
@@ -161,6 +213,27 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
     if (onCancelEdit) {
       onCancelEdit();
     }
+  };
+
+  // Duplicate dialog handlers
+  const handleProceedWithDuplicate = async () => {
+    setDuplicateDialogOpen(false);
+    try {
+      await createJobDirectly(parsedJobData);
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to create job",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleCancelDuplicate = () => {
+    setDuplicateDialogOpen(false);
+    setDuplicates([]);
+    setParsedJobData(null);
+    setPendingJobDescription("");
   };
 
   return (
@@ -376,6 +449,82 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
           </div>
         </form>
       </CardContent>
+
+      {/* Duplicate Detection Dialog */}
+      <Dialog open={duplicateDialogOpen} onOpenChange={setDuplicateDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Potential Duplicate Jobs Found
+            </DialogTitle>
+            <DialogDescription>
+              We found {duplicates.length} existing job{duplicates.length > 1 ? 's' : ''} that might be similar to the one you're trying to add.
+              Please review them below and decide whether to proceed.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {duplicates.map((duplicate, index) => (
+              <div key={duplicate.id} className="border rounded-lg p-4 bg-muted/50">
+                <div className="flex justify-between items-start mb-2">
+                  <div className="flex-1">
+                    <h4 className="font-medium text-sm">
+                      {duplicate.company || "Unknown Company"} - {duplicate.position || "Unknown Position"}
+                    </h4>
+                    <div className="flex gap-2 mt-1">
+                      {duplicate.location && (
+                        <Badge variant="secondary" className="text-xs">{duplicate.location}</Badge>
+                      )}
+                      {duplicate.workType && (
+                        <Badge variant="outline" className="text-xs">{duplicate.workType}</Badge>
+                      )}
+                      {duplicate.applicationStatus && (
+                        <Badge 
+                          variant={
+                            duplicate.applicationStatus === "applied" ? "default" :
+                            duplicate.applicationStatus === "interviewing" ? "secondary" :
+                            duplicate.applicationStatus === "offer" ? "default" :
+                            duplicate.applicationStatus === "rejected" ? "destructive" :
+                            duplicate.applicationStatus === "withdrawn" ? "secondary" :
+                            "outline"
+                          }
+                          className="text-xs"
+                        >
+                          {duplicate.applicationStatus.replace('_', ' ')}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {duplicate.createdAt && new Date(duplicate.createdAt).toLocaleDateString()}
+                  </div>
+                </div>
+                <p className="text-sm text-muted-foreground line-clamp-2">
+                  {duplicate.rawDescription?.substring(0, 150)}...
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <DialogFooter className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={handleCancelDuplicate}
+              data-testid="button-cancel-duplicate"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleProceedWithDuplicate}
+              data-testid="button-proceed-duplicate"
+              disabled={checkDuplicatesMutation.isPending}
+            >
+              Proceed Anyway
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
