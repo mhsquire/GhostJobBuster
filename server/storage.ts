@@ -131,45 +131,73 @@ export class DatabaseStorage implements IStorage {
   }
 
   async findPotentialDuplicates(company: string | null, position: string | null, rawDescription: string): Promise<JobDescription[]> {
-    // Get all existing jobs to compare against
-    const allJobs = await this.getAllJobDescriptions();
     const potentialDuplicates: JobDescription[] = [];
     
-    for (const job of allJobs) {
-      let isDuplicate = false;
+    try {
+      // Check for exact company + position match using database query
+      if (company && position) {
+        const exactMatches = await db
+          .select()
+          .from(jobDescriptions)
+          .where(
+            and(
+              ilike(jobDescriptions.company, company.trim()),
+              ilike(jobDescriptions.position, position.trim())
+            )
+          )
+          .limit(10); // Limit to prevent excessive results
+        
+        potentialDuplicates.push(...exactMatches);
+      }
+
+      // Check for contact email matches
+      const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+      const newEmails = rawDescription.match(emailPattern) || [];
       
-      // Check for exact company + position match
-      if (company && position && job.company && job.position) {
-        const companyMatch = company.toLowerCase().trim() === job.company.toLowerCase().trim();
-        const positionMatch = position.toLowerCase().trim() === job.position.toLowerCase().trim();
-        if (companyMatch && positionMatch) {
-          isDuplicate = true;
+      if (newEmails.length > 0) {
+        for (const email of newEmails.slice(0, 3)) { // Limit to first 3 emails
+          const emailMatches = await db
+            .select()
+            .from(jobDescriptions)
+            .where(ilike(jobDescriptions.contactEmail, email.toLowerCase()))
+            .limit(5);
+          
+          potentialDuplicates.push(...emailMatches);
         }
       }
-      
-      // Check for high text similarity (threshold: 80%)
-      if (!isDuplicate && job.rawDescription) {
-        const similarity = calculateTextSimilarity(rawDescription, job.rawDescription);
-        if (similarity >= 0.8) {
-          isDuplicate = true;
+
+      // For text similarity, only check recent jobs (last 100) to prevent memory issues
+      const recentJobs = await db
+        .select()
+        .from(jobDescriptions)
+        .orderBy(desc(jobDescriptions.createdAt))
+        .limit(100);
+
+      for (const job of recentJobs) {
+        // Skip if already found as duplicate
+        if (potentialDuplicates.some(dup => dup.id === job.id)) {
+          continue;
+        }
+
+        // Check for high text similarity (threshold: 80%)
+        if (job.rawDescription) {
+          const similarity = calculateTextSimilarity(rawDescription, job.rawDescription);
+          if (similarity >= 0.8) {
+            potentialDuplicates.push(job);
+          }
         }
       }
-      
-      // Check for similar contact information
-      if (!isDuplicate && job.contactEmail) {
-        const emailPattern = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-        const newEmails = rawDescription.match(emailPattern) || [];
-        if (newEmails.some(email => email.toLowerCase() === job.contactEmail?.toLowerCase())) {
-          isDuplicate = true;
-        }
-      }
-      
-      if (isDuplicate) {
-        potentialDuplicates.push(job);
-      }
+
+      // Remove duplicates from results (same job found multiple ways)
+      const uniqueDuplicates = potentialDuplicates.filter((job, index, self) => 
+        index === self.findIndex(j => j.id === job.id)
+      );
+
+      return uniqueDuplicates;
+    } catch (error) {
+      console.error("Database error in findPotentialDuplicates:", error);
+      throw error;
     }
-    
-    return potentialDuplicates;
   }
 
   // User profile operations
