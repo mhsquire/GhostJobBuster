@@ -71,6 +71,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         );
       }
 
+      // Ensure sorting is maintained after filtering
+      jobs.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
       res.json(jobs);
     } catch (error) {
       console.error("Error fetching jobs:", error);
