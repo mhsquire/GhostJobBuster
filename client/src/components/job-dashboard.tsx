@@ -33,16 +33,18 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [locationFilter, setLocationFilter] = useState("All Locations");
   const [workTypeFilter, setWorkTypeFilter] = useState("All Work Types");
+  const [statusFilter, setStatusFilter] = useState("All Statuses");
 
   const { data: jobs = [], isLoading, refetch } = useQuery({
-    queryKey: ["/api/jobs", searchQuery, locationFilter, workTypeFilter],
+    queryKey: ["/api/jobs", searchQuery, locationFilter, workTypeFilter, statusFilter],
     queryFn: async ({ queryKey }) => {
-      const [, search, location, workType] = queryKey;
+      const [, search, location, workType, status] = queryKey;
       const params = new URLSearchParams();
       
       if (search) params.append("search", search as string);
       if (location !== "All Locations") params.append("location", location as string);
       if (workType !== "All Work Types") params.append("workType", workType as string);
+      if (status !== "All Statuses") params.append("applicationStatus", status as string);
       
       const response = await fetch(`/api/jobs?${params.toString()}`);
       if (!response.ok) throw new Error("Failed to fetch jobs");
@@ -63,6 +65,7 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
     setSearchQuery("");
     setLocationFilter("All Locations");
     setWorkTypeFilter("All Work Types");
+    setStatusFilter("All Statuses");
   };
 
   const getWorkTypeBadgeVariant = (workType: string | null) => {
@@ -78,12 +81,53 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
     }
   };
 
+  const getStatusBadgeVariant = (status: string | null) => {
+    switch (status?.toLowerCase()) {
+      case "applied":
+        return "default";
+      case "interviewing":
+        return "secondary";
+      case "offer":
+        return "default";
+      case "rejected":
+        return "destructive";
+      case "withdrawn":
+        return "outline";
+      case "not_applied":
+      default:
+        return "secondary";
+    }
+  };
+
+  const getStatusDisplayText = (status: string | null) => {
+    switch (status?.toLowerCase()) {
+      case "not_applied":
+        return "Not Applied";
+      case "applied":
+        return "Applied";
+      case "interviewing":
+        return "Interviewing";
+      case "offer":
+        return "Offer";
+      case "rejected":
+        return "Rejected";
+      case "withdrawn":
+        return "Withdrawn";
+      default:
+        return "Not Applied";
+    }
+  };
+
   const uniqueLocations = Array.from(
     new Set(jobs.map((job: JobDescription) => job.location).filter(Boolean))
   );
 
   const uniqueWorkTypes = Array.from(
     new Set(jobs.map((job: JobDescription) => job.workType).filter(Boolean))
+  );
+
+  const uniqueStatuses = Array.from(
+    new Set(jobs.map((job: JobDescription) => job.applicationStatus).filter(Boolean))
   );
 
   if (isLoading) {
@@ -162,6 +206,20 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
                 </SelectContent>
               </Select>
               
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="w-40" data-testid="select-status-filter">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All Statuses">All Statuses</SelectItem>
+                  {uniqueStatuses.map((status) => (
+                    <SelectItem key={status as string} value={status as string}>
+                      {getStatusDisplayText(status as string)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              
               <Button variant="secondary" onClick={clearFilters} data-testid="button-clear-filters">
                 <FilterX className="mr-2 h-4 w-4" />
                 Clear Filters
@@ -205,7 +263,7 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
                 ? "Try adjusting your search filters or clearing them to see all jobs."
                 : "Start by parsing your first job description above."}
             </p>
-            {(searchQuery || locationFilter !== "All Locations" || workTypeFilter !== "All Work Types") && (
+            {(searchQuery || locationFilter !== "All Locations" || workTypeFilter !== "All Work Types" || statusFilter !== "All Statuses") && (
               <Button variant="outline" onClick={clearFilters} data-testid="button-clear-filters-empty">
                 Clear Filters
               </Button>
@@ -220,6 +278,7 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
                   <TableHead className="font-medium text-muted-foreground">Position</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Location</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Work Type</TableHead>
+                  <TableHead className="font-medium text-muted-foreground">Status</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Date Posted</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Contact</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Actions</TableHead>
@@ -251,6 +310,11 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
                     <TableCell>
                       <Badge variant={getWorkTypeBadgeVariant(job.workType)} data-testid="badge-work-type">
                         {job.workType || "Not specified"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={getStatusBadgeVariant(job.applicationStatus || "not_applied")} data-testid="badge-application-status">
+                        {getStatusDisplayText(job.applicationStatus || "not_applied")}
                       </Badge>
                     </TableCell>
                     <TableCell>

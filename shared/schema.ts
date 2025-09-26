@@ -22,6 +22,11 @@ export const jobDescriptions = pgTable("job_descriptions", {
   contactOther: text("contact_other"),
   aiConfidence: text("ai_confidence"),
   extractedData: jsonb("extracted_data"), // store full AI response
+  // Job application tracking
+  applicationStatus: text("application_status").default("not_applied"), // not_applied, applied, interviewing, offer, rejected, withdrawn
+  applicationDate: text("application_date"), // when application was submitted
+  applicationDeadline: text("application_deadline"), // application deadline if known
+  applicationNotes: text("application_notes"), // user notes about the application
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

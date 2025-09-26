@@ -49,7 +49,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get all job descriptions
   app.get("/api/jobs", async (req, res) => {
     try {
-      const { search, location, workType } = req.query;
+      const { search, location, workType, applicationStatus } = req.query;
 
       let jobs;
       if (search) {
@@ -69,6 +69,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         jobs = jobs.filter(job => 
           job.workType && job.workType.toLowerCase() === (workType as string).toLowerCase()
         );
+      }
+
+      if (applicationStatus && applicationStatus !== "All Statuses") {
+        jobs = jobs.filter(job => {
+          const jobStatus = job.applicationStatus || "not_applied";
+          return jobStatus === applicationStatus;
+        });
       }
 
       // Ensure sorting is maintained after filtering
