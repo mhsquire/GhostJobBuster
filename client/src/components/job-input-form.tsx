@@ -26,6 +26,7 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
   const [contactEmail, setContactEmail] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [contactOther, setContactOther] = useState("");
+  const [applicationStatus, setApplicationStatus] = useState("not_applied");
   const isEditing = !!editingJob;
   
   const { toast } = useToast();
@@ -43,6 +44,7 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
       setContactEmail(editingJob.contactEmail || "");
       setContactPhone(editingJob.contactPhone || "");
       setContactOther(editingJob.contactOther || "");
+      setApplicationStatus(editingJob.applicationStatus || "not_applied");
     } else {
       // Clear form when not editing
       setJobDescription("");
@@ -54,6 +56,7 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
       setContactEmail("");
       setContactPhone("");
       setContactOther("");
+      setApplicationStatus("not_applied");
     }
   }, [editingJob]);
 
@@ -120,6 +123,7 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
         position: position || null,
         location: location || null,
         workType: workType === "not_specified" ? null : workType,
+        applicationStatus: applicationStatus,
         datePosted: datePosted || null,
         contactEmail: contactEmail || null,
         contactPhone: contactPhone || null,
@@ -150,6 +154,7 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
     setContactEmail("");
     setContactPhone("");
     setContactOther("");
+    setApplicationStatus("not_applied");
   };
 
   const handleCancel = () => {
@@ -289,6 +294,23 @@ export function JobInputForm({ editingJob, onCancelEdit }: JobInputFormProps) {
                   onChange={(e) => setContactOther(e.target.value)}
                   className="mt-1"
                 />
+              </div>
+              
+              <div>
+                <Label htmlFor="applicationStatus" className="text-sm font-medium text-foreground">Application Status</Label>
+                <Select value={applicationStatus} onValueChange={setApplicationStatus}>
+                  <SelectTrigger className="mt-1" data-testid="select-application-status-edit">
+                    <SelectValue placeholder="Select application status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="not_applied">Not Applied</SelectItem>
+                    <SelectItem value="applied">Applied</SelectItem>
+                    <SelectItem value="interviewing">Interviewing</SelectItem>
+                    <SelectItem value="offer">Offer</SelectItem>
+                    <SelectItem value="rejected">Rejected</SelectItem>
+                    <SelectItem value="withdrawn">Withdrawn</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           )}
