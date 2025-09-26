@@ -17,6 +17,15 @@ export interface ParsedJobData {
 
 export async function parseJobDescription(jobDescription: string): Promise<ParsedJobData> {
   try {
+    // Input validation
+    if (!jobDescription || typeof jobDescription !== 'string') {
+      throw new Error("Invalid job description input");
+    }
+
+    if (jobDescription.length > 50000) {
+      throw new Error("Job description too long (max 50,000 characters)");
+    }
+
     const prompt = `
 You are an expert job description parser. Analyze the following job description and extract key information. Return your response in JSON format with these exact fields:
 
@@ -58,7 +67,22 @@ ${jobDescription}
       response_format: { type: "json_object" },
     });
 
-    const parsedData = JSON.parse(response.choices[0].message.content || "{}");
+    if (!response.choices || !response.choices[0] || !response.choices[0].message) {
+      throw new Error("Invalid response from OpenAI API");
+    }
+
+    const content = response.choices[0].message.content;
+    if (!content) {
+      throw new Error("Empty response from OpenAI API");
+    }
+
+    let parsedData;
+    try {
+      parsedData = JSON.parse(content);
+    } catch (jsonError) {
+      console.error("Failed to parse OpenAI JSON response:", content);
+      throw new Error("Invalid JSON response from OpenAI API");
+    }
     
     return {
       company: parsedData.company || null,
@@ -72,6 +96,19 @@ ${jobDescription}
       confidence: Math.max(0, Math.min(1, parsedData.confidence || 0)),
     };
   } catch (error) {
+    console.error("Error in parseJobDescription:", error);
+    
+    // Provide more specific error messages
+    if (error instanceof Error) {
+      if (error.message.includes('timeout')) {
+        throw new Error("Request timeout while parsing job description with AI");
+      } else if (error.message.includes('rate')) {
+        throw new Error("API rate limit exceeded, please try again later");
+      } else if (error.message.includes('Invalid JSON')) {
+        throw new Error("AI returned invalid response format");
+      }
+    }
+    
     throw new Error("Failed to parse job description: " + (error as Error).message);
   }
 }
