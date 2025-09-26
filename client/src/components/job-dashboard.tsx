@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Building, Search, Eye, Edit, Trash2, Download, RefreshCw, FilterX, FileText, FileSpreadsheet, Clock, AlertTriangle } from "lucide-react";
+import { Building, Search, Eye, Edit, Trash2, Download, RefreshCw, FilterX, FileText, FileSpreadsheet, Clock, AlertTriangle, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import { JobDetailModal } from "./job-detail-modal";
 import type { JobDescription } from "@shared/schema";
 
@@ -164,6 +164,53 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
     } catch (error) {
       return null;
     }
+  };
+
+  // Helper function to get ghost job classification
+  const getGhostJobClassification = (score: number | string) => {
+    const numScore = typeof score === 'string' ? parseInt(score) : score;
+    if (isNaN(numScore)) return null;
+    
+    if (numScore >= 70) {
+      return {
+        label: 'High Risk',
+        color: 'red',
+        icon: ShieldAlert,
+        description: 'Strong indicators suggest this may be a ghost job'
+      };
+    } else if (numScore >= 40) {
+      return {
+        label: 'Medium Risk', 
+        color: 'orange',
+        icon: Shield,
+        description: 'Some red flags detected, proceed with caution'
+      };
+    } else if (numScore >= 20) {
+      return {
+        label: 'Low Risk',
+        color: 'yellow',
+        icon: Shield,
+        description: 'Minor concerns identified'
+      };
+    } else {
+      return {
+        label: 'Legitimate',
+        color: 'green',
+        icon: ShieldCheck,
+        description: 'No significant ghost job indicators detected'
+      };
+    }
+  };
+
+  // Helper function to get ghost job score badge variant
+  const getGhostJobBadgeVariant = (score: number | string) => {
+    const numScore = typeof score === 'string' ? parseInt(score) : score;
+    if (isNaN(numScore)) return 'secondary';
+    
+    if (numScore >= 70) return 'destructive';
+    if (numScore >= 40) return 'secondary';
+    if (numScore >= 20) return 'outline';
+    return 'default';
   };
 
   const getWorkTypeBadgeVariant = (workType: string | null) => {
@@ -387,6 +434,7 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
                   <TableHead className="font-medium text-muted-foreground">Location</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Work Type</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Status</TableHead>
+                  <TableHead className="font-medium text-muted-foreground">Ghost Job Risk</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Date Posted</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Contact</TableHead>
                   <TableHead className="font-medium text-muted-foreground">Actions</TableHead>
@@ -440,6 +488,42 @@ export function JobDashboard({ onEditJob }: JobDashboardProps) {
                           </div>
                         )}
                       </div>
+                    </TableCell>
+                    <TableCell>
+                      {/* Ghost Job Risk Indicator */}
+                      {job.ghostJobScore ? (
+                        <div className="flex items-center space-x-2">
+                          {(() => {
+                            const classification = getGhostJobClassification(job.ghostJobScore);
+                            if (!classification) return <span className="text-muted-foreground">-</span>;
+                            
+                            const IconComponent = classification.icon;
+                            return (
+                              <>
+                                <Badge 
+                                  variant={getGhostJobBadgeVariant(job.ghostJobScore)}
+                                  className="flex items-center space-x-1"
+                                  data-testid="badge-ghost-job-score"
+                                >
+                                  <IconComponent className="h-3 w-3" />
+                                  <span>{classification.label}</span>
+                                </Badge>
+                                {job.ghostJobFlags && Array.isArray(job.ghostJobFlags) && job.ghostJobFlags.length > 0 && (
+                                  <span 
+                                    className="text-xs text-muted-foreground cursor-help"
+                                    title={`${job.ghostJobFlags.length} red flags detected`}
+                                    data-testid="text-ghost-job-flags-count"
+                                  >
+                                    ({job.ghostJobFlags.length} flags)
+                                  </span>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">Not analyzed</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <span className="text-muted-foreground" data-testid="text-date">
