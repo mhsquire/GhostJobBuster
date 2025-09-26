@@ -2,8 +2,17 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { parseJobDescription } from "./openai";
-import { createJobDescriptionSchema, insertJobDescriptionSchema } from "@shared/schema";
+import { 
+  createJobDescriptionSchema, 
+  insertJobDescriptionSchema,
+  insertUserProfileSchema,
+  updateUserProfileSchema,
+  insertJobRequirementsSchema,
+  insertJobCompatibilitySchema 
+} from "@shared/schema";
 import { analyzeGhostJob } from "./ghost-job-scorer";
+import { extractJobRequirements } from "./job-requirements-extractor";
+import { calculateJobCompatibility } from "./compatibility-scorer";
 import { z } from "zod";
 import { createObjectCsvWriter } from "csv-writer";
 import PDFDocument from "pdfkit";
@@ -431,6 +440,210 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error re-analyzing ghost job:", error);
       res.status(500).json({ message: "Failed to re-analyze job for ghost job indicators" });
+    }
+  });
+
+  // =====================================
+  // USER PROFILE ENDPOINTS
+  // =====================================
+
+  // Create user profile
+  app.post("/api/profiles", async (req, res) => {
+    try {
+      const validatedData = insertUserProfileSchema.parse(req.body);
+      const profile = await storage.createUserProfile(validatedData);
+      res.status(201).json(profile);
+    } catch (error) {
+      console.error("Error creating user profile:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid profile data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to create user profile" });
+    }
+  });
+
+  // Get user profile by user ID
+  app.get("/api/profiles/user/:userId", async (req, res) => {
+    try {
+      const profile = await storage.getUserProfileByUserId(req.params.userId);
+      if (!profile) {
+        return res.status(404).json({ message: "User profile not found" });
+      }
+      res.json(profile);
+    } catch (error) {
+      console.error("Error fetching user profile:", error);
+      res.status(500).json({ message: "Failed to fetch user profile" });
+    }
+  });
+
+  // Update user profile
+  app.put("/api/profiles/:id", async (req, res) => {
+    try {
+      const validatedData = updateUserProfileSchema.parse(req.body);
+      const profile = await storage.updateUserProfile(req.params.id, validatedData);
+      res.json(profile);
+    } catch (error) {
+      console.error("Error updating user profile:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid profile data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to update user profile" });
+    }
+  });
+
+  // Delete user profile
+  app.delete("/api/profiles/:id", async (req, res) => {
+    try {
+      await storage.deleteUserProfile(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting user profile:", error);
+      res.status(500).json({ message: "Failed to delete user profile" });
+    }
+  });
+
+  // =====================================
+  // JOB REQUIREMENTS ENDPOINTS
+  // =====================================
+
+  // Extract job requirements from job description
+  app.post("/api/jobs/:id/extract-requirements", async (req, res) => {
+    try {
+      const job = await storage.getJobDescription(req.params.id);
+      if (!job) {
+        return res.status(404).json({ message: "Job description not found" });
+      }
+
+      // Extract requirements using our algorithm
+      const extractedRequirements = extractJobRequirements(job);
+      
+      // Save to database
+      const requirementsData = {
+        jobId: job.id,
+        requiredSkills: extractedRequirements.requiredSkills,
+        experienceLevel: extractedRequirements.experienceLevel,
+        minimumExperience: extractedRequirements.minimumExperience,
+        educationRequirements: extractedRequirements.educationRequirements,
+        certificationRequirements: extractedRequirements.certificationRequirements,
+        extractionConfidence: extractedRequirements.extractionConfidence.toString(),
+      };
+
+      const requirements = await storage.createJobRequirements(requirementsData);
+      
+      res.json({
+        requirements,
+        extracted: extractedRequirements
+      });
+    } catch (error) {
+      console.error("Error extracting job requirements:", error);
+      res.status(500).json({ message: "Failed to extract job requirements" });
+    }
+  });
+
+  // Get job requirements by job ID
+  app.get("/api/jobs/:id/requirements", async (req, res) => {
+    try {
+      const requirements = await storage.getJobRequirementsByJobId(req.params.id);
+      if (!requirements) {
+        return res.status(404).json({ message: "Job requirements not found" });
+      }
+      res.json(requirements);
+    } catch (error) {
+      console.error("Error fetching job requirements:", error);
+      res.status(500).json({ message: "Failed to fetch job requirements" });
+    }
+  });
+
+  // =====================================
+  // COMPATIBILITY ANALYSIS ENDPOINTS
+  // =====================================
+
+  // Calculate job compatibility for a user
+  app.post("/api/compatibility/analyze", async (req, res) => {
+    try {
+      const { userId, jobId } = req.body;
+      
+      if (!userId || !jobId) {
+        return res.status(400).json({ message: "Both userId and jobId are required" });
+      }
+
+      // Get user profile
+      const userProfile = await storage.getUserProfileByUserId(userId);
+      if (!userProfile) {
+        return res.status(404).json({ message: "User profile not found" });
+      }
+
+      // Get job and requirements
+      const job = await storage.getJobDescription(jobId);
+      if (!job) {
+        return res.status(404).json({ message: "Job description not found" });
+      }
+
+      let jobRequirements = await storage.getJobRequirementsByJobId(jobId);
+      
+      // Auto-extract requirements if not available
+      if (!jobRequirements) {
+        const extractedRequirements = extractJobRequirements(job);
+        const requirementsData = {
+          jobId: job.id,
+          requiredSkills: extractedRequirements.requiredSkills,
+          experienceLevel: extractedRequirements.experienceLevel,
+          minimumExperience: extractedRequirements.minimumExperience,
+          educationRequirements: extractedRequirements.educationRequirements,
+          certificationRequirements: extractedRequirements.certificationRequirements,
+          extractionConfidence: extractedRequirements.extractionConfidence.toString(),
+        };
+        jobRequirements = await storage.createJobRequirements(requirementsData);
+      }
+
+      // Calculate compatibility
+      const compatibility = calculateJobCompatibility(userProfile, jobRequirements, job);
+      
+      // Save compatibility score
+      const compatibilityData = {
+        userId,
+        jobId,
+        overallScore: compatibility.overallScore.toString(),
+        skillsScore: compatibility.skillsScore.toString(),
+        experienceScore: compatibility.experienceScore.toString(),
+        educationScore: compatibility.educationScore.toString(),
+        locationScore: compatibility.locationScore.toString(),
+        matchingSkills: compatibility.matchingSkills,
+        missingSkills: compatibility.missingSkills,
+        recommendations: compatibility.recommendations,
+      };
+
+      const savedCompatibility = await storage.createJobCompatibility(compatibilityData);
+      
+      res.json({
+        compatibility: savedCompatibility,
+        analysis: compatibility
+      });
+    } catch (error) {
+      console.error("Error analyzing job compatibility:", error);
+      res.status(500).json({ message: "Failed to analyze job compatibility" });
+    }
+  });
+
+  // Get user's job compatibility scores
+  app.get("/api/compatibility/user/:userId", async (req, res) => {
+    try {
+      const compatibilityScores = await storage.getUserJobCompatibilities(req.params.userId);
+      res.json(compatibilityScores);
+    } catch (error) {
+      console.error("Error fetching user compatibilities:", error);
+      res.status(500).json({ message: "Failed to fetch user compatibility scores" });
+    }
+  });
+
+  // Get job's user compatibility scores
+  app.get("/api/compatibility/job/:jobId", async (req, res) => {
+    try {
+      const compatibilityScores = await storage.getJobUserCompatibilities(req.params.jobId);
+      res.json(compatibilityScores);
+    } catch (error) {
+      console.error("Error fetching job compatibilities:", error);
+      res.status(500).json({ message: "Failed to fetch job compatibility scores" });
     }
   });
 
