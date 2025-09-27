@@ -109,3 +109,32 @@
     @apply font-sans antialiased bg-background text-foreground;
   }
 }
+
+/* Force horizontal scrollbars to be always visible for job descriptions */
+[data-testid="text-full-description"] {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+[data-testid="text-full-description"]::-webkit-scrollbar {
+  height: 12px;
+  width: 12px;
+}
+
+[data-testid="text-full-description"]::-webkit-scrollbar-track {
+  background: hsl(var(--muted));
+  border-radius: 6px;
+}
+
+[data-testid="text-full-description"]::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.3);
+  border-radius: 6px;
+}
+
+[data-testid="text-full-description"]::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.5);
+}
+
+[data-testid="text-full-description"]::-webkit-scrollbar-corner {
+  background: hsl(var(--muted));
+}
