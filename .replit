@@ -52,3 +52,12 @@ author = "agent"
 task = "shell.exec"
 args = "npm run dev"
 waitForPort = 5000
+
+[[workflows.workflow]]
+name = "test conncetion"
+mode = "sequential"
+author = 48003425
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "node scripts/database.js"

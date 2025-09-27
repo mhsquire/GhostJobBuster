@@ -278,7 +278,8 @@ export function JobDetailModal({ job, isOpen, onClose, onEdit }: JobDetailModalP
           <div>
             <label className="text-sm font-medium text-muted-foreground mb-3 block">Complete Job Description</label>
             <div 
-              className="bg-muted rounded-lg p-4 text-sm text-foreground whitespace-pre-line max-h-80 overflow-y-auto"
+              className="bg-muted rounded-lg p-4 text-sm text-foreground whitespace-pre-line max-h-80 overflow-y-auto overflow-x-auto"
+              style={{ scrollbarWidth: 'thin', scrollbarGutter: 'stable' }}
               data-testid="text-full-description"
             >
               {job.rawDescription}
